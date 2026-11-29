@@ -1,23 +1,26 @@
-# 定制开发通用性
-当前分支是基于main分支tag `v25.12.4` 的定制开发通用性分支。下面是各分支的说明：
+# OpenWrt 定制分支
 
+`custom` 分支已合入上游正式版 [`v25.12.6`](https://github.com/openwrt/openwrt/releases/tag/v25.12.6)，保留项目的 x86/64 配置与定制软件包。
 
-# 开发说明
-## 编译
+## 在 Linux 上编译
+
+从仓库根目录执行以下命令。已有自定义 `.config` 时，请先备份再复制配置模板。
+
 ```bash
-# 安装依赖
 ./scripts/feeds update -a
 ./scripts/feeds install -a
-# 编译选择菜单
-make menuconfig
-# 开始编译
-make download -j$(nproc)
+cp config-temp .config
+make defconfig
+# 如需调整 x86/64 配置，可运行 make menuconfig
+make download -j"$(nproc)"
 set -o pipefail
 LDFLAGS="-fuse-ld=lld" make -j"$(nproc)" V=s 2>&1 | tee build.log
 ```
 
 ## 清理缓存
+
 ```bash
 make clean
 ```
-> 此命令执行后必须从头执行编译步骤，并额外执行`make defconfig`命令
+
+清理后按上面的编译步骤重新构建。
