@@ -9,6 +9,8 @@ phase=startup
 trap 'rc=$?; printf "OpenWrt job failed during %s at line %s (exit %s)\n" "$phase" "$LINENO" "$rc" >&2' ERR
 export LC_ALL=C GIT_TERMINAL_PROMPT=0
 umask 022
+script_path="$(realpath -e -- "${BASH_SOURCE[0]}")"
+cd -P -- "${script_path%/*}/../.."
 job_id="${SLURM_JOB_ID:-$(date +%s)}"
 log_suffix="${expected_branch}-${job_id}"
 log_dir=/public/home/acnlmbsejg/OpenWrt/log
@@ -179,7 +181,11 @@ case "$build_mode" in
         unset proxy_url
         remote_ref="refs/remotes/origin/$expected_branch"
         git fetch --no-tags origin "+refs/heads/$expected_branch:$remote_ref"
-        git reset --hard "$remote_ref"
+        if ! git merge-base --is-ancestor HEAD "$remote_ref"; then
+            printf 'Cannot fast-forward %s to %s; sync the checkout before building.\n' "$expected_branch" "$remote_ref" >&2
+            exit 1
+        fi
+        git -c merge.autoStash=false merge --ff-only "$remote_ref"
         git log -1 --format='Source %H %s'
         ;;
     check) ;;
