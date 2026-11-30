@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Ee -o pipefail
 exec 2>&1
-expected_branch=custom
+expected_branch=x86_j6412-Specialized
 build_mode=build
 jobs=16
 
