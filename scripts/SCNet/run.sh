@@ -313,6 +313,9 @@ for feed in "${feed_names[@]}"; do
     printf '%s %s\n' "$feed" "$actual"
 done | tee "$log_dir/feeds-${log_suffix}.txt"
 
+phase=feeds-install
+./scripts/feeds install -a
+
 phase=package-lto-overrides
 apply_lto_override "$lto_dropbear_file" "$lto_dropbear_backup" \
     "$lto_dropbear_old" "$lto_dropbear_new"

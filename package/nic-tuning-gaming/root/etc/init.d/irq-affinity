@@ -42,54 +42,114 @@ get_irq_list() {
 	local iface="$1"
 
 	awk -v iface="$iface" '
-		$0 ~ iface "-TxRx-" {
+		index($0, iface "-TxRx-") ||
+		index($0, iface "-rx-") ||
+		index($0, iface "-tx-") {
 			irq = $1
 			sub(/:$/, "", irq)
-			print iface, irq
+			if (irq ~ /^[0-9]+$/)
+				print iface, irq
 		}
 	' /proc/interrupts
 }
 
+get_online_cpu_list() {
+	local cpu_spec
+
+	cpu_spec=$(cat /sys/devices/system/cpu/online 2>/dev/null)
+	if [ -n "$cpu_spec" ]; then
+		printf '%s\n' "$cpu_spec" | awk -F, '
+			{
+				for (i = 1; i <= NF; i++) {
+					parts = split($i, range, "-")
+					if (parts == 2 && range[1] ~ /^[0-9]+$/ && range[2] ~ /^[0-9]+$/) {
+						for (cpu = range[1]; cpu <= range[2]; cpu++)
+							if (cpu > 0) print cpu
+					} else if ($i ~ /^[0-9]+$/ && $i > 0) {
+						print $i
+					}
+				}
+			}
+		'
+		return
+	fi
+
+	awk -F: '
+		/^processor[[:space:]]*:/ {
+			cpu = $2
+			gsub(/[[:space:]]/, "", cpu)
+			if (cpu ~ /^[0-9]+$/ && cpu > 0) print cpu
+		}
+	' /proc/cpuinfo 2>/dev/null
+}
+
 apply_manual_affinity() {
-	local irq_mode total_cpus interfaces iface iface_count=0
+	local irq_mode tuning_enabled interfaces iface iface_count=0
+	local online_cpus cpu_count irq_map irq cpu cpu_index=0 assigned=0 errors=0
 
 	config_load nic-tuning
 	config_get irq_mode settings irq_mode irqbalance
 	[ "$irq_mode" = "manual" ] || return 0
+	config_get_bool tuning_enabled settings enabled 1
+	[ "$tuning_enabled" -eq 1 ] || {
+		log_info "网卡调优已禁用，跳过手工 IRQ 绑定"
+		return 0
+	}
 
 	if pidof irqbalance >/dev/null 2>&1; then
 		log_error "irqbalance 正在运行，已跳过手工 IRQ 绑定以避免策略冲突"
 		return 1
 	fi
 
-	total_cpus=$(nproc 2>/dev/null || echo 1)
-	[ "$total_cpus" -gt 1 ] || return 0
+	online_cpus=$(get_online_cpu_list)
+	cpu_count=$(printf '%s\n' "$online_cpus" | awk 'NF { count++ } END { print count + 0 }')
+	if [ "$cpu_count" -eq 0 ]; then
+		log_error "无法获取 CPU0 以外的在线 CPU，未修改 IRQ 亲和性"
+		return 1
+	fi
 
 	interfaces=$(scan_i226v_interfaces)
 	for iface in $interfaces; do
 		iface_count=$((iface_count + 1))
 	done
+	if [ "$iface_count" -eq 0 ]; then
+		log_info "未检测到 Intel i226-V 网卡"
+		return 0
+	fi
 
-	for iface in $interfaces; do
-		get_irq_list "$iface"
-	done | awk -v total="$total_cpus" '
-		BEGIN { cpu=1 }
-		{
-			print $1, $2, cpu
-			cpu++
-			if (cpu >= total) cpu=1
-		}
-	' | while read -r iface irq cpu; do
+	irq_map="$(for iface in $interfaces; do get_irq_list "$iface"; done)"
+	if [ -z "$irq_map" ]; then
+		log_error "检测到 i226-V 网卡，但未找到对应的收发 IRQ"
+		return 1
+	fi
+
+	while read -r iface irq; do
 		[ -n "$irq" ] || continue
-		if echo "$cpu" > "/proc/irq/${irq}/smp_affinity_list" 2>/dev/null; then
+		cpu_index=$((cpu_index % cpu_count))
+		cpu=$(printf '%s\n' "$online_cpus" | awk -v index="$cpu_index" 'NF { if (seen++ == index) { print; exit } }')
+		cpu_index=$((cpu_index + 1))
+		if [ ! -e "/proc/irq/${irq}/smp_affinity_list" ]; then
+			log_error "${iface} IRQ ${irq} 不支持设置 CPU 亲和性"
+			errors=$((errors + 1))
+			continue
+		fi
+		if printf '%s\n' "$cpu" > "/proc/irq/${irq}/smp_affinity_list" 2>/dev/null; then
 			log_info "${iface} IRQ ${irq} 已绑定到 CPU${cpu}"
+			assigned=$((assigned + 1))
 		else
 			log_error "${iface} IRQ ${irq} 绑定 CPU${cpu} 失败"
+			errors=$((errors + 1))
 		fi
-	done
+	done <<EOF
+$irq_map
+EOF
 
-	[ "$iface_count" -gt 0 ] && \
-		log_info "i226-V 手工 IRQ 亲和性已应用，共检测到 ${iface_count} 个端口"
+	if [ "$assigned" -eq 0 ] || [ "$errors" -gt 0 ]; then
+		log_error "i226-V 手工 IRQ 绑定未完整成功：成功 ${assigned} 项，失败 ${errors} 项"
+		return 1
+	fi
+
+	log_info "i226-V 手工 IRQ 亲和性已应用，共绑定 ${assigned} 个 IRQ，使用 CPU ${online_cpus}"
 }
 
 boot() {

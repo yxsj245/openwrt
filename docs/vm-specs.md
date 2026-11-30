@@ -36,6 +36,8 @@
 | **电源动作** | on_poweroff=destroy, on_reboot=restart, on_crash=destroy |
 | **模拟器** | `/usr/bin/qemu-system-x86_64` |
 
+> 当前虚拟机的 1 GiB 磁盘是既有配置，无法容纳本分支 2 GiB 根分区镜像。测试当前固件镜像前需要扩容或创建新虚拟机；新虚拟机参考配置使用 4 GiB 磁盘。本文不代表现有虚拟机已扩容。
+
 ## 创建新虚拟机参考命令
 
 ```bash
@@ -46,7 +48,7 @@ virt-install \
   --cpu qemu64 \
   --os-variant generic \
   --boot uefi \
-  --disk path=/home/xiaozhu/vms/openwrt-vm.qcow2,format=qcow2,bus=virtio,size=1 \
+  --disk path=/home/xiaozhu/vms/openwrt-vm.qcow2,format=qcow2,bus=virtio,size=4 \
   --network network=default,model=virtio \
   --graphics vnc,listen=0.0.0.0 \
   --video virtio \

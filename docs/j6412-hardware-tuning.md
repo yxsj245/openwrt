@@ -74,13 +74,13 @@ config settings 'settings'
 
 可用模式：
 
-| 模式 | Ring | 硬件分载 | 适用场景 |
-|------|------|----------|----------|
-| `balanced` | 1024 | 开启 TSO/GSO/GRO | 默认，适合 PPPoE、CAKE 和日常 2.5G 转发 |
-| `low-latency` | 512 | 关闭 TSO/GSO/GRO | 仅在 A/B 延迟测试确认有效后使用 |
-| `throughput` | 4096 | 开启 TSO/GSO/GRO | 内网大文件和吞吐优先 |
+| 模式 | Ring | 硬件分载 | 中断延迟 | 适用场景 |
+|------|------|----------|----------|----------|
+| `balanced` | 1024 | 开启 TSO/GSO/GRO | RX 3（驱动动态 ITR） | 默认，适合 PPPoE、CAKE 和日常转发 |
+| `low-latency` | 512 | 关闭 TSO/GSO/GRO | RX 10 μs | 仅在 A/B 延迟测试确认有效后使用 |
+| `throughput` | 4096 | 开启 TSO/GSO/GRO | RX 3（驱动动态 ITR） | 内网大文件和吞吐优先 |
 
-每种模式都会自动将队列数限制在在线 CPU 数和网卡最大 combined 队列数之间。需要覆盖时，可增加 `queue_count` 或 `ring_size`，脚本不会写死接口名称。
+当前 igc 驱动的队列对模式由 RX 参数控制收发中断，不支持自适应合并。`rx-usecs 3` 是驱动的动态 ITR 特殊值，不表示 3 μs；固定延迟的最小值为 10 μs。因此低延迟模式设置 RX 10 μs，均衡和吞吐模式显式恢复动态 ITR。每种模式都会自动将队列数限制在在线 CPU 数和网卡最大 combined 队列数之间。需要覆盖时，可增加 `queue_count` 或 `ring_size`，脚本不会写死接口名称。
 
 在线 CPU 数会优先通过 `nproc` 获取；精简固件未安装该命令时，脚本会从 sysfs 自动统计，不会错误回退成单队列。重复应用相同的队列数和 Ring 大小时会直接跳过，避免把“参数未变化”误报为调优失败。
 

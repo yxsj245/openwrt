@@ -68,8 +68,24 @@ platform_do_bootloader_upgrade() {
 	fi
 }
 
+x86_unparsed_partitions() {
+	local diskdev="$1" part_path part_num
+
+	for part_path in "/sys/class/block/$diskdev/"*; do
+		[ -e "$part_path/partition" ] || continue
+		[ -r "$part_path/partition" ] || return 1
+		part_num="$(cat "$part_path/partition" 2>/dev/null)" || return 1
+		case "$part_num" in
+			''|*[!0-9]*) return 1 ;;
+		esac
+		if ! awk -v part="$part_num" '$1 == part { found=1 } END { exit !found }' /tmp/partmap.bootdisk; then
+			printf '%s\n' "$part_num"
+		fi
+	done
+}
+
 platform_do_upgrade() {
-	local diskdev partdev diff
+	local diskdev partdev diff extra_partitions unparsed_partitions
 
 	export_bootdevice && export_partdevice diskdev 0 || {
 		v "Unable to determine upgrade device"
@@ -88,6 +104,28 @@ platform_do_upgrade() {
 
 		#compare tables
 		diff="$(grep -F -x -v -f /tmp/partmap.bootdisk /tmp/partmap.image)"
+		if [ -n "$diff" ]; then
+			# 分区布局不一致时，整盘回退可能覆盖现有数据分区。
+			extra_partitions="$(awk '
+				NR == FNR { image[$1 ":" $2 ":" $3] = 1; next }
+				!(($1 ":" $2 ":" $3) in image) { print $1 }
+			' /tmp/partmap.image /tmp/partmap.bootdisk)" || {
+				v "无法比较现有磁盘与镜像的分区布局，已拒绝整盘写入。"
+				return 1
+			}
+			unparsed_partitions="$(x86_unparsed_partitions "$diskdev")" || {
+				v "无法核对内核发现的磁盘分区，已拒绝整盘写入。"
+				return 1
+			}
+			if [ -n "$unparsed_partitions" ]; then
+				extra_partitions="${extra_partitions}${extra_partitions:+ }${unparsed_partitions}"
+			fi
+			if [ -n "$extra_partitions" ]; then
+				v "镜像布局不匹配；现有分区 ${extra_partitions} 与镜像分区不一致或未完整解析。"
+				v "为保护数据，已拒绝整盘写入。备份数据后再升级；-p 会关闭分区保护并允许整盘写入。"
+				return 1
+			fi
+		fi
 	else
 		diff=1
 	fi

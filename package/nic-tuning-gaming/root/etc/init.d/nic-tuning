@@ -67,23 +67,17 @@ load_settings() {
 	case "$profile" in
 		balanced)
 			ring_size=1024
-			adaptive=""
-			rx_usecs=""
-			tx_usecs=""
+			rx_usecs=3
 			offload=on
 			;;
 		low-latency)
 			ring_size=512
-			adaptive=off
-			rx_usecs=8
-			tx_usecs=8
+			rx_usecs=10
 			offload=off
 			;;
 		throughput)
 			ring_size=4096
-			adaptive=on
-			rx_usecs=""
-			tx_usecs=""
+			rx_usecs=3
 			offload=on
 			;;
 		*)
@@ -173,6 +167,7 @@ resolve_queue_count() {
 apply_interface() {
 	local iface="$1"
 	local wanted_queues current_queues current_rx current_tx
+	local errors_before="$APPLY_ERRORS"
 
 	wanted_queues=$(resolve_queue_count "$iface")
 	if [ -n "$wanted_queues" ]; then
@@ -191,20 +186,19 @@ apply_interface() {
 		run_ethtool "$iface" "设置 Ring Buffer" ethtool -G "$iface" rx "$ring_size" tx "$ring_size"
 	fi
 
-	if [ -n "$adaptive" ]; then
-		run_ethtool "$iface" "设置自适应中断合并" \
-			ethtool -C "$iface" adaptive-rx "$adaptive" adaptive-tx "$adaptive"
-	fi
-
-	if [ -n "$rx_usecs" ] && [ -n "$tx_usecs" ]; then
+	if [ -n "$rx_usecs" ]; then
 		run_ethtool "$iface" "设置中断合并延迟" \
-			ethtool -C "$iface" rx-usecs "$rx_usecs" tx-usecs "$tx_usecs"
+			ethtool -C "$iface" rx-usecs "$rx_usecs"
 	fi
 
 	run_ethtool "$iface" "设置硬件分载" \
 		ethtool -K "$iface" tso "$offload" gso "$offload" gro "$offload"
 
-	log_info "${iface} 已应用 ${profile} 模式"
+	if [ "$APPLY_ERRORS" -eq "$errors_before" ]; then
+		log_info "${iface} 已应用 ${profile} 模式"
+	else
+		log_error "${iface} 的 ${profile} 模式有设置失败"
+	fi
 }
 
 apply_all() {

@@ -34,8 +34,8 @@ GRUB_TITLE:=$(call qstrip,$(CONFIG_GRUB_TITLE))
 
 BOOTOPTS:=$(call qstrip,$(CONFIG_GRUB_BOOTOPTS))
 
-EARLY_UCODE_FILE:=$(STAGING_DIR_ROOT)/lib/firmware/intel-ucode/06-96-01
-GRUB_EARLY_INITRD:=$(if $(CONFIG_PACKAGE_intel-microcode),initrd /boot/intel-ucode.img)
+EARLY_UCODE_FILE:=$(TARGET_DIR)/lib/firmware/intel-ucode/06-96-01
+GRUB_EARLY_INITRD:=$(if $(filter y,$(CONFIG_PACKAGE_intel-microcode)),initrd /boot/intel-ucode.img)
 
 define Build/early-microcode
 	if [ "$(CONFIG_PACKAGE_intel-microcode)" = "y" ]; then \
