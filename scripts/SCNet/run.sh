@@ -3,7 +3,11 @@ set -Ee -o pipefail
 exec 2>&1
 expected_branch=x86_j6412-Specialized
 build_mode=build
-jobs=16
+jobs="${SCNET_BUILD_JOBS:-16}"
+if [[ ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'Invalid SCNET_BUILD_JOBS: %s\n' "$jobs" >&2
+    exit 1
+fi
 
 phase=startup
 trap 'rc=$?; printf "OpenWrt job failed during %s at line %s (exit %s)\n" "$phase" "$LINENO" "$rc" >&2' ERR
@@ -477,6 +481,99 @@ fi
     tee "$log_dir/grub-host-${log_suffix}.log"
 
 phase=firmware-build
-LDFLAGS="-fuse-ld=lld" "$build_make" -j"$jobs" V=s "${pkg_make_args[@]}" 2>&1 |
-    tee "$log_dir/build-${log_suffix}.log"
+shared_tmp_cleanup_busy() {
+    SCNET_SHARED_TMP="$PWD/tmp/" awk '
+        BEGIN {
+            stage = "rm: cannot remove \047" ENVIRON["SCNET_SHARED_TMP"] "stage-"
+            go = "go: unlinkat " ENVIRON["SCNET_SHARED_TMP"] "go-build"
+        }
+        index($0, stage) && /\047: Device or resource busy$/ { found = 1; exit }
+        index($0, go) == 1 && substr($0, length(go) + 1) ~ /^[0-9]+(\/[^[:cntrl:]]+)?: device or resource busy$/ { found = 1; exit }
+        END { exit !found }
+    ' "$1"
+}
+
+setup_miniupnpd_install_compat() {
+    local native_install
+    native_install="$host_staging/bin/install"
+    test -x "$native_install"
+    install_compat_dir="$(mktemp -d "$PWD/tmp/.scnet-install.XXXXXXXX")"
+    printf 'SCNet install probe\n' > "$install_compat_dir/probe"
+    if "$native_install" -D -m 0644 "$install_compat_dir/probe" -t "$install_compat_dir/auto/dest" 2>/dev/null; then
+        test -s "$install_compat_dir/auto/dest/probe"
+        return 0
+    fi
+    "$native_install" -d -- "$install_compat_dir/manual/dest"
+    "$native_install" -m 0644 "$install_compat_dir/probe" -t "$install_compat_dir/manual/dest"
+    test -s "$install_compat_dir/manual/dest/probe"
+    cat > "$install_compat_dir/install" <<'INSTALL_COMPAT'
+#!/bin/bash
+case "$(pwd -P)" in
+    "$SCNET_INSTALL_BUILD_ROOT"/build_dir/target-*/miniupnpd-*/miniupnpd-*)
+        if (( $# >= 6 )) && [[ "$1" = -D && "$2" = -m && "${@: -2:1}" = -t ]]; then
+            target="${@: -1}"
+            case "$target" in
+                "$(pwd -P)/ipkg-install/"*)
+                    "$SCNET_NATIVE_INSTALL" -d -- "$target" || exit $?
+                    shift
+                    ;;
+            esac
+        fi
+        ;;
+esac
+exec "$SCNET_NATIVE_INSTALL" "$@"
+INSTALL_COMPAT
+    chmod 700 "$install_compat_dir/install"
+    export SCNET_NATIVE_INSTALL="$native_install" SCNET_INSTALL_BUILD_ROOT="$PWD"
+    export SCNET_INSTALL_COMPAT_DIR="$install_compat_dir"
+    pkg_make_args+=('TARGET_PATH_PKG=$(if $(filter $(TOPDIR)/feeds/packages/net/miniupnpd $(TOPDIR)/package/feeds/packages/miniupnpd,$(CURDIR)),$(SCNET_INSTALL_COMPAT_DIR):)$(STAGING_DIR)/host/bin:$(STAGING_DIR_HOSTPKG)/bin:$(TARGET_PATH)')
+    printf 'Enabled miniupnpd install compatibility for %s\n' "$native_install"
+}
+
+run_firmware_build() (
+    local attempt=1 attempt_log build_log local_go_tmp='' install_compat_dir='' fs_type=''
+    local -a build_status
+    trap 'for scratch in "$local_go_tmp" "$install_compat_dir"; do
+        if [[ -n "$scratch" ]]; then rm -rf -- "$scratch" || printf "Cannot clean build scratch directory: %s\n" "$scratch" >&2; fi
+    done' EXIT
+    trap 'exit 143' TERM
+    trap 'exit 130' INT
+
+    if [[ -n "${SLURM_JOB_ID:-}" && -z "${GOTMPDIR:-}" ]]; then
+        fs_type="$(findmnt -n -o FSTYPE -T /tmp 2>/dev/null || true)"
+        case "$fs_type" in
+            ext4|xfs|btrfs)
+                if local_go_tmp="$(mktemp -d /tmp/openwrt-go.XXXXXXXX)"; then
+                    export GOTMPDIR="$local_go_tmp"
+                    printf 'Go scratch directory on node-local %s: %s\n' "$fs_type" "$GOTMPDIR"
+                fi
+                ;;
+        esac
+        if [[ -z "$local_go_tmp" ]]; then
+            printf 'No verified node-local Go scratch directory; using the OpenWrt default.\n' >&2
+        fi
+    fi
+
+    setup_miniupnpd_install_compat
+    build_log="$log_dir/build-${log_suffix}.log"
+    while (( attempt <= 3 )); do
+        attempt_log="$log_dir/build-${log_suffix}-attempt${attempt}.log"
+        printf 'Firmware build attempt %s/3\n' "$attempt"
+        if LDFLAGS="-fuse-ld=lld" "$build_make" -j"$jobs" V=s "${pkg_make_args[@]}" 2>&1 |
+            tee "$attempt_log" | tee -a "$build_log"; then
+            return 0
+        else
+            build_status=("${PIPESTATUS[@]}")
+        fi
+        if (( build_status[2] != 0 )); then return "${build_status[2]}"; fi
+        if (( build_status[1] != 0 )); then return "${build_status[1]}"; fi
+        if (( attempt >= 3 )) || ! shared_tmp_cleanup_busy "$attempt_log"; then
+            return "${build_status[0]}"
+        fi
+        printf 'Detected shared temporary-directory EBUSY; retrying from saved build state.\n'
+        sleep $((attempt * 5))
+        attempt=$((attempt + 1))
+    done
+)
+run_firmware_build
 printf 'Firmware output: %s/bin/targets/x86/64/\n' "$PWD"
