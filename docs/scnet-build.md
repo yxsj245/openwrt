@@ -28,6 +28,12 @@ cd /path/to/x86_j6412-Specialized/scripts/SCNet && bash ./run.sh
 
 构建固件前会检测宿主 `install -D -t` 能否创建缺失的目标目录。如果不能，但分别建目录再安装能通过，脚本只在 miniupnpd 构建目录内为对应安装命令补建目录。兼容处理随作业结束清理，不更改系统 `install`、feeds 源码或 OpenWrt 软件包配置。
 
+## 从成功构建增量重打镜像
+
+仅修改不影响 ABI 的包内容或镜像规则时，可以在同一源码树和模块环境复用上一次成功的构建。先校验源码版本、`.config`、feeds 提交和旧产物校验和，保留旧固件，确认没有其他作业同时写入该源码树。此模式只适用于已配置且缓存完整的工作区；更改了内核、工具链、包依赖或配置时，仍使用完整构建入口。
+
+本次 x86 EFI 回归修复的顺序是：给已核验的源码应用补丁，仅重打 `nic-tuning-gaming` 和 `nlbwmon-fix`，再依次执行 `package/install` 和 x86 的 `image/install`，最后生成软件包索引、镜像清单和 `sha256sums`。镜像阶段必须重新执行：只编出 APK 不代表生成了新固件。不删除 `dl`、`build_dir`、`staging_dir` 或 `.ccache`，不重新拉取 feeds。验收步骤见 [EFI 与服务回归核查](x86-efi-regressions.md)。
+
 ## 内核补丁基线
 
 从 `custom` 合并内核更新时，应同时核对[内核版本和源码校验和](../target/linux/generic/kernel-6.12)与[通用补丁栈](../target/linux/generic/PATCHES.md)。当前基线为 OpenWrt `v25.12.6` 的 Linux `6.12.112`。只保留旧版 `6.12.103` 的版本与校验和，会使已经按新版源码目录调整的补丁无法应用，例如工具链准备时找不到 `drivers/net/phy/mediatek/mtk-ge-soc.c`。这是源码版本不一致，无需修改 SCNet 脚本或跳过补丁。

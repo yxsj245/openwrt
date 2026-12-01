@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=nlbwmon-fix
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_MAINTAINER:=Custom
 
 include $(INCLUDE_DIR)/package.mk
@@ -19,7 +19,8 @@ define Package/nlbwmon-fix/description
   nf_conntrack_netlink before starting nlbwmon. This works around
   a conflict where nft_fullcone registers a conntrack event notifier
   callback that prevents nf_conntrack_netlink from delivering events,
-  causing nlbwmon to receive no traffic data.
+  causing nlbwmon to receive no traffic data. It also sets a default
+  receive buffer limit sufficient for the 512 KiB netlink request.
 endef
 
 define Build/Compile
@@ -28,6 +29,8 @@ endef
 define Package/nlbwmon-fix/install
 	$(INSTALL_DIR) $(1)/usr/share/nlbwmon-fix
 	$(INSTALL_BIN) ./files/nlbwmon.init $(1)/usr/share/nlbwmon-fix/nlbwmon.init
+	$(INSTALL_DIR) $(1)/etc/sysctl.d
+	$(INSTALL_DATA) ./files/60-nlbwmon.conf $(1)/etc/sysctl.d/60-nlbwmon.conf
 endef
 
 define Package/nlbwmon-fix/postinst

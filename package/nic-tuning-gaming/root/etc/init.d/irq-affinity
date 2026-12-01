@@ -126,7 +126,11 @@ apply_manual_affinity() {
 	while read -r iface irq; do
 		[ -n "$irq" ] || continue
 		cpu_index=$((cpu_index % cpu_count))
-		cpu=$(printf '%s\n' "$online_cpus" | awk -v index="$cpu_index" 'NF { if (seen++ == index) { print; exit } }')
+		if ! cpu=$(printf '%s\n' "$online_cpus" | awk -v slot="$cpu_index" 'NF && seen++ == slot { print; exit }') || [ -z "$cpu" ]; then
+			log_error "${iface} IRQ ${irq} 无法取得目标 CPU，已跳过写入"
+			errors=$((errors + 1))
+			continue
+		fi
 		cpu_index=$((cpu_index + 1))
 		if [ ! -e "/proc/irq/${irq}/smp_affinity_list" ]; then
 			log_error "${iface} IRQ ${irq} 不支持设置 CPU 亲和性"

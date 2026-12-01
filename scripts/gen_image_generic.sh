@@ -20,8 +20,17 @@ rm -f "$OUTPUT"
 head=16
 sect=63
 
+gpt_backup=
+if [ -n "$GUID" ] && [ -n "$GPT_BACKUP" ]; then
+    gpt_backup=1
+fi
+
 # create partition table
-set $(ptgen -o "$OUTPUT" -h $head -s $sect ${GUID:+-g} -t "${KERNELPARTTYPE}" -p "${KERNELSIZE}m${PARTOFFSET:+@$PARTOFFSET}" -t "${ROOTFSPARTTYPE}" -p "${ROOTFSSIZE}m" ${ALIGN:+-l $ALIGN} ${SIGNATURE:+-S 0x$SIGNATURE} ${GUID:+-G $GUID})
+partitions=$(ptgen -o "$OUTPUT" -h "$head" -s "$sect" ${GUID:+-g} ${gpt_backup:+-d 0} \
+    -t "$KERNELPARTTYPE" -p "${KERNELSIZE}m${PARTOFFSET:+@$PARTOFFSET}" \
+    -t "$ROOTFSPARTTYPE" -p "${ROOTFSSIZE}m" ${ALIGN:+-l $ALIGN} \
+    ${SIGNATURE:+-S 0x$SIGNATURE} ${GUID:+-G $GUID})
+set -- $partitions
 
 KERNELOFFSET="$(($1 / 512))"
 KERNELSIZE="$2"
@@ -46,11 +55,21 @@ dos_dircopy() {
   done
 }
 
-[ -n "$PADDING" ] && dd if=/dev/zero of="$OUTPUT" bs=512 seek="$ROOTFSOFFSET" conv=notrunc count="$ROOTFSSIZE"
+if [ -n "$gpt_backup" ]; then
+    rootfs_bytes=$(stat -c%s -- "$ROOTFSIMAGE")
+    if [ "$rootfs_bytes" -gt "$((ROOTFSSIZE * 512))" ]; then
+        printf 'Root filesystem image exceeds its GPT partition: %s\n' "$ROOTFSIMAGE" >&2
+        exit 1
+    fi
+elif [ -n "$PADDING" ]; then
+    dd if=/dev/zero of="$OUTPUT" bs=512 seek="$ROOTFSOFFSET" conv=notrunc count="$ROOTFSSIZE"
+fi
 dd if="$ROOTFSIMAGE" of="$OUTPUT" bs=512 seek="$ROOTFSOFFSET" conv=notrunc
 
 if [ -n "$GUID" ]; then
-    [ -n "$PADDING" ] && dd if=/dev/zero of="$OUTPUT" bs=512 seek="$((ROOTFSOFFSET + ROOTFSSIZE))" conv=notrunc count="$sect"
+    if [ -n "$PADDING" ] && [ -z "$gpt_backup" ]; then
+        dd if=/dev/zero of="$OUTPUT" bs=512 seek="$((ROOTFSOFFSET + ROOTFSSIZE))" conv=notrunc count="$sect"
+    fi
     mkfs.fat --invariant -n kernel -C "$OUTPUT.kernel" -S 512 "$((KERNELSIZE / 1024))"
     LC_ALL=C dos_dircopy "$KERNELDIR" /
 else
