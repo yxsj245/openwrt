@@ -9,6 +9,7 @@ EXTRA_HELP="\tapply\t重新应用 i226-V 网卡调优"
 I226V_VENDOR="0x8086"
 I226V_DEVICE="0x125c"
 APPLY_ERRORS=0
+RELOAD_PACKET_STEERING=0
 
 log_info() {
 	logger -t nic-tuning "$*"
@@ -172,8 +173,9 @@ apply_interface() {
 	wanted_queues=$(resolve_queue_count "$iface")
 	if [ -n "$wanted_queues" ]; then
 		current_queues=$(get_channel_value "$iface" "Current hardware settings:")
-		if [ "$current_queues" != "$wanted_queues" ]; then
-			run_ethtool "$iface" "设置队列" ethtool -L "$iface" combined "$wanted_queues"
+		if [ "$current_queues" != "$wanted_queues" ] &&
+		   run_ethtool "$iface" "设置队列" ethtool -L "$iface" combined "$wanted_queues"; then
+			RELOAD_PACKET_STEERING=1
 		fi
 	else
 		APPLY_ERRORS=$((APPLY_ERRORS + 1))
@@ -205,6 +207,7 @@ apply_all() {
 	local iface iface_count=0
 
 	APPLY_ERRORS=0
+	RELOAD_PACKET_STEERING=0
 	load_settings || return 1
 	[ "$tuning_enabled" -eq 1 ] || {
 		log_info "网卡调优已禁用"
@@ -219,6 +222,13 @@ apply_all() {
 	if [ "$iface_count" -eq 0 ]; then
 		log_info "未检测到 Intel i226-V 网卡"
 		return 0
+	fi
+
+	# 队列重建后重新应用分流，避免新增的 RX 队列丢失掩码。
+	if [ "$RELOAD_PACKET_STEERING" -eq 1 ] && [ -x /etc/init.d/packet_steering ] &&
+	   ! /etc/init.d/packet_steering reload; then
+		APPLY_ERRORS=$((APPLY_ERRORS + 1))
+		log_error "重新应用数据包分流失败"
 	fi
 
 	if [ "$APPLY_ERRORS" -gt 0 ]; then

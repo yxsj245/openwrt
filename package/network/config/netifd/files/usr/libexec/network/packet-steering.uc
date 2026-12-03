@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 'use strict';
 import { glob, basename, dirname, readlink, readfile, realpath, writefile, error, open } from "fs";
+import { cursor } from "uci";
 
 let napi_weight = 1.0;
 let cpu_thread_weight = 0.75;
@@ -10,6 +11,7 @@ let debug = 0, do_nothing = 0;
 let disable;
 let cpus;
 let all_cpus;
+let wan_rps_device;
 let local_flows = 0;
 
 while (length(ARGV) > 0) {
@@ -68,7 +70,7 @@ function cpu_mask(cpu)
 function set_netdev_cpu(dev, cpu, rx_queue) {
 	rx_queue ??= "rx-*";
 	let queues = glob(`/sys/class/net/${dev}/queues/${rx_queue}/rps_cpus`);
-	let val = cpu_mask(cpu);
+	let val = cpu_mask(dev == wan_rps_device ? -1 : cpu);
 	if (disable)
 		val = 0;
 	for (let queue in queues) {
@@ -176,6 +178,20 @@ for (let dev in netdevs) {
 
 	push(pdev.netdev, dev);
 	netdev_phys[dev] = pdev;
+}
+
+if (!disable) {
+	const config = cursor();
+	const disabled_values = ["0", "off", "false", "no", "disabled"];
+	if (config.get("nic-tuning", "settings", "wan_rps_all_cpus") == "1" &&
+	    index(disabled_values, config.get("nic-tuning", "settings", "enabled")) < 0) {
+		// 仅覆盖配置为 WAN 的 i226-V 物理口，不改变原有队列分配策略。
+		const wan = config.get("network", "wan", "device");
+		const phys = type(wan) == "string" ? netdev_phys[wan] : null;
+		if (phys && trim(readfile(`${phys.path}/vendor`)) == "0x8086" &&
+		    trim(readfile(`${phys.path}/device`)) == "0x125c")
+			wan_rps_device = wan;
+	}
 }
 
 for (let path in glob("/proc/*/exe")) {

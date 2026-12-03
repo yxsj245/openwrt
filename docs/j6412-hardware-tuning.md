@@ -70,6 +70,7 @@ config settings 'settings'
 	option enabled '1'
 	option profile 'balanced'
 	option irq_mode 'irqbalance'
+	option wan_rps_all_cpus '1'
 ```
 
 可用模式：
@@ -92,6 +93,27 @@ logread | grep nic-tuning
 ethtool -l eth0
 ethtool -g eth0
 ethtool -k eth0 | grep -E 'segmentation|generic-receive'
+```
+
+## WAN 收包分流
+
+新装固件默认启用 `wan_rps_all_cpus`。系统从 `network.wan.device` 获取实际接口，仅对 Intel i226-V（PCI ID `8086:125c`）物理 WAN 口的 RX 队列应用全核 RPS。四核 J6412 的掩码为 `f`。不会写死接口名，不改变 LAN 的分流策略、QoSmate、OpenClash 或硬件中断亲和性。若 WAN 指向 VLAN、桥接等虚拟设备，则沿用系统分流规则。
+
+系统在启动、分流服务重载及网卡队列重建后重新应用规则。全局 Packet Steering 或网卡调优被禁用时，不应用此规则。RPS 按流分配，主要目标是减轻最忙核心的压力，不保证能拆分单条连接或降低整机 CPU 占用。
+
+刷入新固件或重新拨号后，可查看 WAN 各队列的掩码：
+
+```sh
+wan="$(uci -q get network.wan.device)"
+[ -n "$wan" ] && grep -H . /sys/class/net/"$wan"/queues/rx-*/rps_cpus
+```
+
+若升级时保留了没有此选项的旧配置，不会自动打开此覆盖。安装包含新实现的固件后，将以下命令中的 `0` 改为 `1` 可手动开启；使用 `0` 则恢复系统原有分流策略：
+
+```sh
+uci set nic-tuning.settings.wan_rps_all_cpus='0'
+uci commit nic-tuning
+/etc/init.d/packet_steering reload
 ```
 
 ## IRQ 策略
