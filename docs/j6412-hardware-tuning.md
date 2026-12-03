@@ -83,17 +83,24 @@ config settings 'settings'
 
 当前 igc 驱动的队列对模式由 RX 参数控制收发中断，不支持自适应合并。`rx-usecs 3` 是驱动的动态 ITR 特殊值，不表示 3 μs；固定延迟的最小值为 10 μs。因此低延迟模式设置 RX 10 μs，均衡和吞吐模式显式恢复动态 ITR。每种模式都会自动将队列数限制在在线 CPU 数和网卡最大 combined 队列数之间。需要覆盖时，可增加 `queue_count` 或 `ring_size`，脚本不会写死接口名称。
 
-在线 CPU 数会优先通过 `nproc` 获取；精简固件未安装该命令时，脚本会从 sysfs 自动统计，不会错误回退成单队列。重复应用相同的队列数和 Ring 大小时会直接跳过，避免把“参数未变化”误报为调优失败。
+在线 CPU 数会优先通过 `nproc` 获取；精简固件未安装该命令时，脚本会从 sysfs 自动统计，不会错误回退成单队列。队列数、Ring 大小和 RX 中断合并值都会先读取，已符合目标时跳过写入。若无法读回 `rx-usecs`，仍尝试设置；实际写入失败仍会记录错误。
 
-应用和检查：
+应用和检查（变更队列数或 Ring 大小时建议在维护窗口操作）：
 
 ```sh
 /etc/init.d/nic-tuning apply
 logread | grep nic-tuning
 ethtool -l eth0
 ethtool -g eth0
+ethtool -c eth0
 ethtool -k eth0 | grep -E 'segmentation|generic-receive'
 ```
+
+### 2026-12-03 实机复查
+
+OpenWrt 25.12.6 / Linux 6.12.112 上，旧版 `nic-tuning-gaming` 在 12 月 1 日启动时对四个端口重复设置 `rx-usecs 3`，`ethtool` 返回 `rx-usecs unmodified`，被脚本计为四次失败。只读回查确认四口均为动态 ITR、4 个 combined 队列、RX/TX Ring 各 1024，TSO/GSO/GRO 均开启，符合当时的均衡模式配置。
+
+同次启动中，`eth2` 在 16:49:44 至 16:49:47 短暂掉链，随后恢复到 1 Gbps 全双工。现有日志未见复发，也没有证据将掉链归因于这次中断合并误报。本次源码修复不改变网卡参数或链路策略。
 
 ## WAN 收包分流
 

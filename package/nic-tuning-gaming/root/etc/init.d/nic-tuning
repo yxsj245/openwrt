@@ -143,6 +143,13 @@ get_ring_value() {
 	'
 }
 
+get_rx_usecs() {
+	local output
+
+	output=$(ethtool -c "$1" 2>/dev/null) || return 1
+	printf '%s\n' "$output" | awk '$1 == "rx-usecs:" && $2 ~ /^[0-9]+$/ { print $2; exit }'
+}
+
 resolve_queue_count() {
 	local iface="$1"
 	local max_combined total_cpus wanted
@@ -188,7 +195,7 @@ apply_interface() {
 		run_ethtool "$iface" "设置 Ring Buffer" ethtool -G "$iface" rx "$ring_size" tx "$ring_size"
 	fi
 
-	if [ -n "$rx_usecs" ]; then
+	if [ -n "$rx_usecs" ] && [ "$(get_rx_usecs "$iface")" != "$rx_usecs" ]; then
 		run_ethtool "$iface" "设置中断合并延迟" \
 			ethtool -C "$iface" rx-usecs "$rx_usecs"
 	fi
