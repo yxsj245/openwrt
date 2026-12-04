@@ -12,6 +12,17 @@ cd /path/to/x86_j6412-Specialized/scripts/SCNet && bash ./run.sh
 
 构建日志仍写入 `/public/home/acnlmbsejg/OpenWrt/log`，x86-64 固件仍输出到源码根目录下的 `bin/targets/x86/64/`。
 
+## 按需使用网络代理
+
+脚本不再读取代理配置文件，也不会设置或清除代理环境变量。无需代理时直接运行；需要代理时，在作业命令中临时传入环境变量。从脚本目录运行，例如：
+
+```bash
+proxy_url='http://proxy.example.com:7890'
+http_proxy="$proxy_url" https_proxy="$proxy_url" ftp_proxy="$proxy_url" bash ./run.sh
+```
+
+将示例地址替换为作业节点可访问的代理地址。这些变量只传给本次脚本及其子进程，供 Git、feeds 和下载工具使用。不要将代理凭据写入仓库或作业日志。
+
 ## 作业资源评估
 
 完整编译以 3 小时为默认参考，不是每次固定的运行时限，排队也不计入其中。审批前根据任务范围（局部验证、缓存续跑或冷启动全量编译）、同类作业的分阶段耗时、CPU 与内存用量，以及队列的资源情况，比较候选方案的预计排队时间和预计运行时间，优先选预计最早完成的组合。时限要包含初始化、构建与收尾，只留必要余量。
