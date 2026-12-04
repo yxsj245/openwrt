@@ -178,11 +178,6 @@ probe_host_install "$(pwd -P)" | tee "$log_dir/host-install-${log_suffix}.log"
 case "$build_mode" in
     build)
         phase=source-sync
-        set +x
-        IFS= read -r proxy_url < "$HOME/.config/openwrt-scnet/proxy-url"
-        test -n "$proxy_url"
-        export http_proxy="$proxy_url" https_proxy="$proxy_url" ftp_proxy="$proxy_url"
-        unset proxy_url
         remote_ref="refs/remotes/origin/$expected_branch"
         git fetch --no-tags origin "+refs/heads/$expected_branch:$remote_ref"
         if ! git merge-base --is-ancestor HEAD "$remote_ref"; then

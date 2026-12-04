@@ -12,6 +12,17 @@ cd /public/home/acnlmbsejg/OpenWrt/openwrt-custom/scripts/SCNet && bash ./run.sh
 
 构建日志仍写入 `/public/home/acnlmbsejg/OpenWrt/log`，x86-64 固件仍输出到源码根目录下的 `bin/targets/x86/64/`。
 
+## 按需使用网络代理
+
+脚本不再读取代理配置文件，也不会设置或清除代理环境变量。无需代理时直接运行；需要代理时，在作业命令中临时传入环境变量。从脚本目录运行，例如：
+
+```bash
+proxy_url='http://proxy.example.com:7890'
+http_proxy="$proxy_url" https_proxy="$proxy_url" ftp_proxy="$proxy_url" bash ./run.sh
+```
+
+将示例地址替换为作业节点可访问的代理地址。这些变量只传给本次脚本及其子进程，供 Git、feeds 和下载工具使用。不要将代理凭据写入仓库或作业日志。
+
 ## 作业资源
 
 编译并行度默认是 16，可用 `SCNET_BUILD_JOBS` 覆盖，值应为正整数并与作业申请的 CPU 核数匹配。例如，8 核作业可使用 `SCNET_BUILD_JOBS=8 bash ./run.sh`。完整编译的运行时限可参考 3 小时，不包含排队；缓存续跑或局部验证应根据改动范围、已有构建耗时和队列情况另行评估。
