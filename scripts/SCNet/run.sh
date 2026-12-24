@@ -549,7 +549,9 @@ run_firmware_build() (
         fi
     fi
 
-    setup_miniupnpd_install_compat
+    if grep -Eq '^CONFIG_PACKAGE_miniupnpd-(iptables|nftables)=[ym]$' .config; then
+        setup_miniupnpd_install_compat
+    fi
     build_log="$log_dir/build-${log_suffix}.log"
     while (( attempt <= 3 )); do
         attempt_log="$log_dir/build-${log_suffix}-attempt${attempt}.log"

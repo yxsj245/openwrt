@@ -6,7 +6,7 @@
 cd /path/to/x86_j6412-Specialized/scripts/SCNet && bash ./run.sh
 ```
 
-脚本根据自身位置进入 OpenWrt 源码根目录，再同步源码、验证固定版本的 feeds、安装 feed 软件包链接、检查依赖并构建。不要在登录节点直接运行完整编译。
+脚本根据自身位置进入 OpenWrt 源码根目录，同步源码、检查依赖、验证固定版本的 feeds 并安装 feed 软件包链接，然后从 `config-temp` 生成 `.config` 并构建。不要在登录节点直接运行完整编译。
 
 源码同步只允许将当前 `x86_j6412-Specialized` 分支快进到 `origin/x86_j6412-Specialized`。如果本地提交领先或分叉，或者更新会覆盖工作区改动，构建会停止。请先检查 Git 状态并处理改动，不要为了继续构建而丢弃修改。
 
@@ -37,7 +37,7 @@ http_proxy="$proxy_url" https_proxy="$proxy_url" ftp_proxy="$proxy_url" bash ./r
 
 ## miniupnpd 安装兼容
 
-构建固件前会检测宿主 `install -D -t` 能否创建缺失的目标目录。如果不能，但分别建目录再安装能通过，脚本只在 miniupnpd 构建目录内为对应安装命令补建目录。兼容处理随作业结束清理，不更改系统 `install`、feeds 源码或 OpenWrt 软件包配置。
+本分支默认启用 `miniupnpd-nftables`。只有实际生成的 `.config` 启用了 `miniupnpd-iptables` 或 `miniupnpd-nftables`，脚本才检测宿主 `install -D -t` 能否创建缺失的目标目录。如果不能，但分别建目录再安装能通过，脚本只在 miniupnpd 构建目录内为对应安装命令补建目录。兼容处理随作业结束清理，不更改系统 `install`、feeds 源码或 OpenWrt 软件包配置。
 
 ## 从成功构建增量重打镜像
 
@@ -47,4 +47,4 @@ http_proxy="$proxy_url" https_proxy="$proxy_url" ftp_proxy="$proxy_url" bash ./r
 
 ## 内核补丁基线
 
-从 `custom` 合并内核更新时，应同时核对[内核版本和源码校验和](../target/linux/generic/kernel-6.12)与[通用补丁栈](../target/linux/generic/PATCHES.md)。当前基线为 OpenWrt `v25.12.6` 的 Linux `6.12.112`。只保留旧版 `6.12.103` 的版本与校验和，会使已经按新版源码目录调整的补丁无法应用，例如工具链准备时找不到 `drivers/net/phy/mediatek/mtk-ge-soc.c`。这是源码版本不一致，无需修改 SCNet 脚本或跳过补丁。
+当前基线为 OpenWrt `v25.12.7` 的 Linux `6.12.122`。从 `custom` 合并内核更新时，应同时核对[内核版本和源码校验和](../target/linux/generic/kernel-6.12)与[通用补丁栈](../target/linux/generic/PATCHES.md)，不能混用旧版内核源码和新版补丁。内核更新后应走完整构建入口，不使用增量重打镜像流程。
