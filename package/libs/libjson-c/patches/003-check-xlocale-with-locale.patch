@@ -1,0 +1,15 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -121,7 +121,11 @@
+ check_include_file(sys/param.h      HAVE_SYS_PARAM_H)
+ check_include_file(sys/random.h     HAVE_SYS_RANDOM_H)
+ check_include_file(sys/stat.h       HAVE_SYS_STAT_H)
+-check_include_file(xlocale.h        HAVE_XLOCALE_H)
++if (HAVE_LOCALE_H)
++    check_include_files("locale.h;xlocale.h" HAVE_XLOCALE_H)
++else ()
++    check_include_file(xlocale.h HAVE_XLOCALE_H)
++endif ()
+ 
+ # Set json-c specific vars to stamp into json_config.h
+ # in a way that hopefully won't conflict with other
