@@ -194,6 +194,14 @@ case "$build_mode" in
         ;;
 esac
 
+phase=source-permissions
+# The job directory can be private, but base-files preserves source modes in the firmware.
+if [[ "$(stat -c '%a' package/base-files/files/sbin)" != 755 ||
+      "$(stat -c '%a' package/base-files/files/etc/passwd)" != 644 ]]; then
+    printf '%s\n' 'Unexpected source permissions. Check out or extract the source with umask 022 inside a private job directory; do not apply chmod recursively to the source tree.' >&2
+    exit 1
+fi
+
 phase=host-prerequisites
 mkdir -p tmp
 recover_lto_overrides
@@ -540,6 +548,8 @@ run_firmware_build() (
             ext4|xfs|btrfs)
                 if local_go_tmp="$(mktemp -d /tmp/openwrt-go.XXXXXXXX)"; then
                     export GOTMPDIR="$local_go_tmp"
+                    # The Go feed unexports GOTMPDIR; recipes fall back to TMPDIR.
+                    pkg_make_args+=("TMPDIR=$local_go_tmp")
                     printf 'Go scratch directory on node-local %s: %s\n' "$fs_type" "$GOTMPDIR"
                 fi
                 ;;
